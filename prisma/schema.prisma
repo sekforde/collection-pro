@@ -1,0 +1,427 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  WEA_ADMIN
+  WEA_CURATOR
+  WEA_OPS
+  CLIENT_COMMITTEE
+  CLIENT_FINANCE
+}
+
+enum ArtworkStatus {
+  PIPELINE
+  SHORTLISTED
+  APPROVED
+  REJECTED
+  HOLD
+  ACQUIRED
+  INSTALLED
+}
+
+enum SourceType {
+  ARTIST
+  GALLERY
+  AUCTION
+  DEALER
+  INTERNAL_RENTAL
+}
+
+enum BenchmarkConfidence {
+  LOW
+  MED
+  HIGH
+}
+
+enum RoomType {
+  RECEPTION
+  CLIENT
+  EXEC
+  MEETING
+  OFFICE
+  CORRIDOR
+  TERRACE
+}
+
+enum LogisticsType {
+  FRAMING
+  STORAGE
+  TRANSPORT
+  INSTALL
+  DEINSTALL
+  CONDITION_REPORT
+}
+
+enum LogisticsStatus {
+  TODO
+  IN_PROGRESS
+  DONE
+  BLOCKED
+}
+
+enum PaymentStatus {
+  UNPAID
+  PARTPAID
+  PAID
+}
+
+enum AcquisitionStatus {
+  OFFER
+  NEGOTIATION
+  APPROVED
+  INVOICED
+  PAID
+  RECEIVED
+}
+
+enum DocumentType {
+  INVOICE
+  AUTHENTICITY
+  CONDITION
+  COPYRIGHT
+  CARE
+  OTHER
+}
+
+enum ApprovalDecision {
+  APPROVE
+  REJECT
+  HOLD
+}
+
+model User {
+  id            String   @id @default(cuid())
+  name          String?
+  email         String?  @unique
+  emailVerified DateTime?
+  image         String?
+
+  role      Role
+  projectId String? // when client roles should be scoped to a single project
+  project   Project? @relation(fields: [projectId], references: [id])
+
+  accounts Account[]
+  sessions Session[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  createdArtworkCandidates ArtworkCandidate[] @relation("ArtworkCreatedBy")
+  approvals                Approval[]
+  assignedLogisticsTasks   LogisticsTask[]     @relation("LogisticsAssignedTo")
+  uploadedDocuments        Document[]          @relation("DocumentUploadedBy")
+  auditLogs                AuditLog[]          @relation("AuditByUser")
+  createdShortlists        Shortlist[]
+  installationSignOffs     Installation[]
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model Project {
+  id               String   @id @default(cuid())
+  name             String
+  clientName       String
+  startDate        DateTime?
+  targetPieceCount Int?
+  status           String
+
+  retainerMonthly Float? // fees assumptions
+  servicesFee     Float?
+  perPieceFee     Float?
+  bonusPerPiece   Float?
+
+  floors           Floor[]
+  rooms            Room[]
+  themes           Theme[]
+  artists          Artist[]
+  artworkCandidates ArtworkCandidate[]
+  shortlists       Shortlist[]
+  documents        Document[]
+  auditLogs        AuditLog[]
+
+  users User[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Floor {
+  id        String  @id @default(cuid())
+  projectId String
+  name      String
+  order     Int
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  rooms   Room[]
+}
+
+model Room {
+  id        String   @id @default(cuid())
+  floorId   String
+  projectId String
+  name      String
+  type      RoomType
+  tier      Int
+  maxWidth  Float?
+  maxHeight Float?
+  notes     String?
+
+  floor   Floor   @relation(fields: [floorId], references: [id], onDelete: Cascade)
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  installations   Installation[]
+  recommendedFor  ArtworkCandidate[] @relation("ArtworkRecommendedRooms")
+}
+
+model Theme {
+  id        String   @id @default(cuid())
+  projectId String
+  name      String
+  description String?
+  tags      String[]
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  artworks ArtworkCandidate[] @relation("ArtworkThemes")
+  artists  Artist[]           @relation("ArtistThemes")
+}
+
+model Artist {
+  id        String   @id @default(cuid())
+  projectId String
+  name      String
+  bio       String?
+  tags      String[]
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  artworks ArtworkCandidate[]
+  themes   Theme[] @relation("ArtistThemes")
+}
+
+model ArtworkCandidate {
+  id        String   @id @default(cuid())
+  projectId String
+
+  artistId String?
+
+  artistName   String
+  title        String
+  year         String?
+  medium       String?
+  width        Float?
+  height       Float?
+  depth        Float?
+  editionInfo  String?
+  narrative    String?
+  sourceType   SourceType
+  supplierName String?
+  supplierUrl  String?
+  contactEmail String?
+
+  askingPrice     Float?
+  targetPrice     Float?
+  achievedPrice   Float?
+  currency        String
+  benchmarkRetail Float?
+  benchmarkNotes  String?
+  benchmarkConfidence BenchmarkConfidence?
+
+  status ArtworkStatus
+
+  createdByUserId String
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  artist  Artist? @relation(fields: [artistId], references: [id])
+
+  createdBy User @relation("ArtworkCreatedBy", fields: [createdByUserId], references: [id])
+
+  images           ArtworkImage[]
+  recommendedRooms Room[]          @relation("ArtworkRecommendedRooms")
+  themes           Theme[]         @relation("ArtworkThemes")
+  shortlistItems   ShortlistItem[]
+  approvals        Approval[]
+  acquisition      Acquisition?
+  logisticsTasks   LogisticsTask[]
+  installations    Installation[]
+  documents        Document[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model ArtworkImage {
+  id                 String           @id @default(cuid())
+  artworkCandidateId String
+  url                String
+  caption            String?
+  order              Int
+
+  artwork ArtworkCandidate @relation(fields: [artworkCandidateId], references: [id], onDelete: Cascade)
+}
+
+model Shortlist {
+  id             String   @id @default(cuid())
+  projectId      String
+  name           String
+  createdAt      DateTime @default(now())
+  createdByUserId String
+  publishedToCommittee Boolean @default(false)
+
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy User    @relation(fields: [createdByUserId], references: [id], onDelete: Cascade)
+
+  items ShortlistItem[]
+}
+
+model ShortlistItem {
+  id                String   @id @default(cuid())
+  shortlistId       String
+  artworkCandidateId String
+  ordering          Int
+  committeeNotesPrompt String?
+
+  shortlist Shortlist        @relation(fields: [shortlistId], references: [id], onDelete: Cascade)
+  artwork  ArtworkCandidate  @relation(fields: [artworkCandidateId], references: [id], onDelete: Cascade)
+}
+
+model Approval {
+  id                String            @id @default(cuid())
+  artworkCandidateId String
+  byUserId          String
+  decision          ApprovalDecision
+  comment           String?
+  createdAt         DateTime @default(now())
+
+  artwork ArtworkCandidate @relation(fields: [artworkCandidateId], references: [id], onDelete: Cascade)
+  byUser  User            @relation(fields: [byUserId], references: [id])
+}
+
+model Acquisition {
+  id                String   @id @default(cuid())
+  artworkCandidateId String  @unique
+
+  vendorInvoiceRef String?
+  poRef            String?
+  invoicePdfFileId String?
+
+  agreedPrice   Float?
+  vat           Float?
+  paidDate      DateTime?
+  paymentStatus PaymentStatus
+  acquisitionStatus AcquisitionStatus
+
+  artwork ArtworkCandidate @relation(fields: [artworkCandidateId], references: [id], onDelete: Cascade)
+}
+
+model LogisticsTask {
+  id                String          @id @default(cuid())
+  artworkCandidateId String
+  type              LogisticsType
+  assignedToUserId  String?
+  dueDate           DateTime?
+  status            LogisticsStatus
+  notes             String?
+
+  artwork   ArtworkCandidate @relation(fields: [artworkCandidateId], references: [id], onDelete: Cascade)
+  assignedTo User?           @relation("LogisticsAssignedTo", fields: [assignedToUserId], references: [id])
+}
+
+model Installation {
+  id                String   @id @default(cuid())
+  artworkCandidateId String
+  roomId            String
+  installedDate     DateTime?
+  installerName     String?
+  signOffByUserId   String?
+  signOffDate       DateTime?
+
+  artwork  ArtworkCandidate @relation(fields: [artworkCandidateId], references: [id], onDelete: Cascade)
+  room     Room             @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  signOffBy User?           @relation(fields: [signOffByUserId], references: [id])
+
+  photos InstallationPhoto[]
+}
+
+model InstallationPhoto {
+  id             String        @id @default(cuid())
+  installationId String
+  url            String
+  caption        String?
+
+  installation Installation @relation(fields: [installationId], references: [id], onDelete: Cascade)
+}
+
+model Document {
+  id               String        @id @default(cuid())
+  projectId        String
+  artworkCandidateId String?
+
+  type      DocumentType
+  fileName  String
+  mimeType  String
+  storageKey String
+  uploadedByUserId String
+  uploadedAt DateTime @default(now())
+
+  project Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  artwork ArtworkCandidate? @relation(fields: [artworkCandidateId], references: [id])
+  uploadedBy User          @relation("DocumentUploadedBy", fields: [uploadedByUserId], references: [id])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  projectId  String
+  entityType String
+  entityId   String
+  action     String
+  beforeJson String?  @db.Text
+  afterJson  String?  @db.Text
+  byUserId   String?
+  createdAt  DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  byUser  User?   @relation("AuditByUser", fields: [byUserId], references: [id])
+}
+
+
